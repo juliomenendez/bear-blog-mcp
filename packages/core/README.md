@@ -23,6 +23,8 @@ For publish mode, create a context with `await newReviewContext(api.subdomain, a
 
 Each client rejects overlapping tool writes. Hosts that create a client per request can reuse a `createWriteGuard()` for that blog as the third constructor argument. This protects a single process or Worker isolate. It cannot prevent simultaneous edits in other processes or in Bear.
 
+The optional Boolean `discoverable` is accepted by `create_draft`, `update_draft`, `preview_published_edit` and `apply_published_edit`. Send `false` to opt out or `true` to opt in. Omission uses Bear's default for new drafts and leaves an existing setting alone. Drafts stay unpublished until a separate, explicitly requested `publish_draft`.
+
 ## Build
 
 From the repository root, run `npm ci --ignore-scripts`, `npm run check` and `npm run pack:core`. The package contains JavaScript, TypeScript declarations, this guide and the MIT license. The CLI imports the same source directly, so a local MCP installation needs no build.

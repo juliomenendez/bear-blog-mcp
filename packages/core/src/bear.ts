@@ -93,7 +93,7 @@ function editFields(live: Fields, input: Fields, kind: 'draft' | 'published') {
       throw new PublicError('The passage must occur exactly once. Read the post again.');
     fields.content = before.slice(0, at) + replacement + before.slice(at + exact_text.length);
   }
-  const allowed = ['title', 'content', 'tags', 'meta_description', 'meta_image'];
+  const allowed = ['title', 'content', 'tags', 'meta_description', 'meta_image', 'discoverable'];
   if (kind === 'draft') allowed.push('published_date');
   const changes: Fields = {};
   for (const [k, v] of Object.entries(fields)) {

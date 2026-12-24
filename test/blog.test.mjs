@@ -29,6 +29,7 @@ function sample(overrides = {}, context = review) {
     content: 'A start.\n\nThe end.',
     publish: false,
     is_page: false,
+    discoverable: false,
     published_date: null,
     last_modified: 't1',
     unknown: 'unwanted',
@@ -142,8 +143,72 @@ test('New drafts stay private and are read back after creation', async () => {
   assert.equal(reply.status, 'draft');
   assert.equal(calls[0].method, 'POST');
   assert.equal(calls[0].data.publish, false);
+  assert.equal(Object.hasOwn(calls[0].data, 'discoverable'), false);
   assert.equal(calls[1].method, 'GET');
   assert.equal(calls[1].path, 'post/Abc123/');
+});
+test('Only post creation and editing expose an optional discovery Boolean', async () => {
+  const names = ['create_draft', 'update_draft', 'preview_published_edit', 'apply_published_edit'];
+  assert.deepEqual(
+    tools.filter((t) => Object.hasOwn(t.inputSchema.properties, 'discoverable')).map((t) => t.name),
+    names,
+  );
+  const { run, calls } = sample();
+  for (const name of names) {
+    const schema = tools.find((t) => t.name === name).inputSchema;
+    assert.equal(schema.properties.discoverable.type, 'boolean');
+    assert.ok(!schema.required.includes('discoverable'));
+    const base =
+      name === 'create_draft'
+        ? { title: 'T', content: 'C' }
+        : name === 'apply_published_edit'
+          ? { ...target, confirm_title: 'T', preview_id: 'x', user_approved_changes: true }
+          : target;
+    for (const discoverable of ['false', 'true', 0, 1, null]) {
+      await assert.rejects(run(name, { ...base, discoverable }), /Invalid discoverable/);
+    }
+  }
+  await assert.rejects(run('publish_draft', { ...publish, discoverable: true }), /Unsupported/);
+  assert.equal(calls.length, 0);
+});
+test('Discovery can be enabled or disabled on a private draft with a metadata-only PATCH', async () => {
+  for (const discoverable of [true, false]) {
+    const { run, writes, calls } = sample({ discoverable: !discoverable });
+    const fields = { title: 'Example', content: 'Original Markdown', discoverable };
+    const draft = await run('create_draft', fields);
+    assert.deepEqual(writes()[0].data, { ...fields, publish: false, is_page: false });
+    assert.equal(draft.discoverable, discoverable);
+    assert.equal(draft.status, 'draft');
+    const updated = await run('update_draft', {
+      uid: draft.uid,
+      expected_last_modified: draft.last_modified,
+      discoverable: !discoverable,
+    });
+    assert.deepEqual(writes()[1].data, { discoverable: !discoverable });
+    assert.deepEqual(
+      calls.map((c) => c.method),
+      ['POST', 'GET', 'GET', 'PATCH', 'GET'],
+    );
+    assert.equal(updated.discoverable, !discoverable);
+    assert.equal(updated.status, 'draft');
+    assert.equal(updated.content, fields.content);
+    assert.equal(updated.published_date, null);
+    assert.equal(updated.verified, true);
+  }
+});
+test('A discovery value ignored by Bear fails verification without a second write', async () => {
+  const { send, writes } = sample();
+  const api = new Bear(blog, async (url, init) => {
+    const response = await send(url, init);
+    if (init.method === 'GET' && writes().length)
+      return Response.json({ ...(await response.json()), discoverable: false });
+    return response;
+  });
+  await assert.rejects(
+    runTool(api, 'update_draft', { ...target, discoverable: true }),
+    /not be verified/,
+  );
+  assert.equal(writes().length, 1);
 });
 test('Single-passage edit keeps punctuation, other paragraphs and metadata intact', async () => {
   const { run, writes } = sample();
@@ -188,8 +253,9 @@ test('Publishing refuses mismatched titles, absent consent, empty drafts and fut
   }
 });
 test('Explicit publication sends only publish=true and verifies status', async () => {
-  const { run, writes, calls } = sample();
+  const { run, writes, calls } = sample({ discoverable: true });
   const result = await run('publish_draft', publish);
+  assert.equal(result.discoverable, true);
   assert.equal(result.status, 'published');
   assert.equal(writes().length, 1);
   assert.deepEqual(writes()[0].data, { publish: true });
@@ -218,6 +284,31 @@ const approve = (preview, edit = proposal) => ({
   user_approved_changes: true,
 });
 
+test('A live discovery change needs approval for the exact Boolean in the preview', async () => {
+  for (const discoverable of [false, true]) {
+    const { run, writes } = sample({ ...published, discoverable: !discoverable });
+    const edit = { ...target, discoverable };
+    const preview = await run('preview_published_edit', edit);
+    assert.deepEqual(preview.changes, {
+      discoverable: { before: !discoverable, after: discoverable },
+    });
+    await assert.rejects(
+      run('apply_published_edit', approve(preview, { ...edit, title: 'Other' })),
+    );
+    await assert.rejects(
+      run('apply_published_edit', approve(preview, { ...edit, discoverable: !discoverable })),
+    );
+    assert.equal(writes().length, 0);
+    const saved = await run('apply_published_edit', approve(preview, edit));
+    assert.deepEqual(
+      writes().map((w) => w.data),
+      [{ discoverable }],
+    );
+    assert.equal(saved.discoverable, discoverable);
+    assert.equal(saved.status, 'published');
+    assert.equal(saved.published_date, published.published_date);
+  }
+});
 test('Signed preview is read-only, exact approval patches only changed fields and rereads the post', async () => {
   const { run: call, calls, writes } = sample(published);
   const preview = await call('preview_published_edit', { ...proposal, tags: ['essay'] });
@@ -293,7 +384,7 @@ test('Neither step accepts protected fields, non-post targets or invalid revisio
     { slug: 'new' },
     { is_page: false },
     { published_date: published.published_date },
-    { discoverable: true },
+    { discoverable: 'true' },
     { url: 'https://example.org/' },
     { canonical_url: '' },
     { alias: 'old' },
@@ -401,6 +492,7 @@ test('A changed permalink, date, untouched field, failed verification or timeout
     { url: 'https://example.org/other/' },
     { published_date: '2019-01-01T00:00:00Z' },
     { tags: [] },
+    { discoverable: true },
     { publish: false },
     { title: 'Not saved' },
     { content: 'Not saved' },

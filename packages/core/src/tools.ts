@@ -51,6 +51,11 @@ const postFields: Schema = {
   },
   meta_description: text('Search and sharing summary.', 1000, 0),
   meta_image: text('Public HTTPS sharing image URL, or empty to remove.', 2000, 0),
+  discoverable: {
+    type: 'boolean',
+    description:
+      'Allow Bear discovery and voting when published. Does not publish a draft. Omit to use Bear’s default on creation or preserve the current setting on edits.',
+  },
 };
 const draftFields: Schema = {
   ...postFields,

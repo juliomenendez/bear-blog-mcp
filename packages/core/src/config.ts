@@ -1,4 +1,4 @@
-export const coreVersion = '0.2.0';
+export const coreVersion = '0.3.0';
 
 export type Policy = {
   mode: 'read' | 'drafts' | 'publish';

@@ -1,6 +1,6 @@
 {
   "name": "@juliomenendez/bear-blog-core",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Bear Blog API client, MCP tools, reviewed edits and photo processing for Node and Workers",
   "type": "module",
   "license": "MIT",
