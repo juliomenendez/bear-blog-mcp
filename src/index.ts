@@ -1,5 +1,6 @@
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
-import { blogConfig, PublicError } from './config.ts';
+import { PublicError } from '../packages/core/src/index.ts';
+import { blogConfig } from './config.ts';
 import { httpConfig, httpServer } from './http.ts';
 import { maxBytes, serverFactory } from './service.ts';
 
@@ -21,7 +22,9 @@ async function main() {
     return;
   }
   const factory = await serverFactory(blog, undefined);
-  const transport = new StdioServerTransport(process.stdin, process.stdout, { maxBufferSize: maxBytes });
+  const transport = new StdioServerTransport(process.stdin, process.stdout, {
+    maxBufferSize: maxBytes,
+  });
   serveStdio(factory, { transport });
 }
 

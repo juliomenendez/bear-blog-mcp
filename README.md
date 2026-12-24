@@ -95,6 +95,10 @@ A Bear-hosted photo is public to anyone who has its URL, including photos used i
 
 The server strips common EXIF, GPS and caption metadata, preserves orientation and generates a new filename unless you specify a public name. It cannot remove identifying details visible in the image. It never reads a local path supplied by a tool call.
 
+## Shared core
+
+The server imports [`@juliomenendez/bear-blog-core`](packages/core) directly from this repository. Hosts that already provide authentication and MCP transport can install the compiled core from a [versioned GitHub release](https://github.com/juliomenendez/bear-blog-mcp/releases). It contains the Bear client, tool schemas, validation, photo processing and approval checks. No server credentials or hosting configuration are included.
+
 ## Development
 
 ```sh

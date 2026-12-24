@@ -2,7 +2,11 @@ import { PublicError } from './config.ts';
 import type { Fields } from './bear.ts';
 
 export type ReviewContext = { key: CryptoKey; subdomain: string; user: string };
-export type Approval = { confirm_title: unknown; preview_id: unknown; user_approved_changes: unknown };
+export type Approval = {
+  confirm_title: unknown;
+  preview_id: unknown;
+  user_approved_changes: unknown;
+};
 const encoder = new TextEncoder();
 const lifetime = 30 * 60 * 1000;
 const reviewAgain =
@@ -35,7 +39,8 @@ function markdownChange(before: string, after: string) {
   let start = 0,
     end = 0;
   while (start < limit && left[start] === right[start]) start++;
-  while (end < limit - start && left[left.length - end - 1] === right[right.length - end - 1]) end++;
+  while (end < limit - start && left[left.length - end - 1] === right[right.length - end - 1])
+    end++;
   start = Math.max(0, start - 1);
   end = Math.max(0, end - 1);
   const excerpt = (lines: string[]) => lines.slice(start, lines.length - end).join('\n');
@@ -44,7 +49,11 @@ function markdownChange(before: string, after: string) {
 
 export async function previewEdit(context: ReviewContext, live: Fields, changes: Fields) {
   const expires = Date.now() + lifetime;
-  const sig = await crypto.subtle.sign('HMAC', context.key, payload(context, expires, live, changes));
+  const sig = await crypto.subtle.sign(
+    'HMAC',
+    context.key,
+    payload(context, expires, live, changes),
+  );
   const hex = Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, '0')).join('');
   const diff: Fields = {};
   for (const [k, after] of Object.entries(changes)) {
@@ -79,7 +88,8 @@ export async function verifyApproval(
     );
   }
   const match =
-    typeof approval.preview_id === 'string' && /^(\d{13})\.([a-f0-9]{64})$/.exec(approval.preview_id);
+    typeof approval.preview_id === 'string' &&
+    /^(\d{13})\.([a-f0-9]{64})$/.exec(approval.preview_id);
   if (!match || Number(match[1]) <= Date.now()) throw new PublicError(reviewAgain);
   const signature = Uint8Array.from(match[2].match(/../g)!, (pair) => parseInt(pair, 16));
   const valid = await crypto.subtle.verify(

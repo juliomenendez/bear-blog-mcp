@@ -1,5 +1,12 @@
 import { preparePhoto } from './photo.ts';
-import { PublicError, type Blog } from './config.ts';
+import {
+  coreVersion,
+  createWriteGuard,
+  PublicError,
+  validateBlog,
+  type Blog,
+  type Policy,
+} from './config.ts';
 import { previewEdit, verifyApproval, type Approval, type ReviewContext } from './review.ts';
 
 export type Fields = Record<string, unknown>;
@@ -96,15 +103,33 @@ function editFields(live: Fields, input: Fields, kind: 'draft' | 'published') {
     if (kind === 'published' && JSON.stringify(live[k]) === JSON.stringify(v)) continue;
     changes[k] = v;
   }
-  if (!Object.keys(changes).length) throw new PublicError('Specify at least one change to the post.');
+  if (!Object.keys(changes).length)
+    throw new PublicError('Specify at least one change to the post.');
   return changes;
 }
 
 export class Bear {
+  readonly policy: Readonly<Policy>;
+  readonly subdomain: string;
+  readonly withWriteGuard: ReturnType<typeof createWriteGuard>;
+  private userAgent: string;
   private token: string;
   private root: string;
   private send: typeof fetch;
-  constructor(blog: Blog, send: typeof fetch = globalThis.fetch.bind(globalThis)) {
+  constructor(
+    settings: Blog,
+    send: typeof fetch = globalThis.fetch.bind(globalThis),
+    guard = createWriteGuard(),
+  ) {
+    const blog = validateBlog(settings);
+    this.policy = Object.freeze({
+      mode: blog.mode,
+      uploads: blog.uploads,
+      attachmentOnly: blog.attachmentOnly,
+    });
+    this.subdomain = blog.subdomain;
+    this.withWriteGuard = guard;
+    this.userAgent = blog.userAgent ?? 'BearBlogMCP/' + coreVersion;
     this.token = blog.apiKey;
     this.root = 'https://bearblog.dev/' + encodeURIComponent(blog.subdomain) + '/api/v1/';
     this.send = send;
@@ -112,10 +137,12 @@ export class Bear {
 
   private async request(path: string, fields?: Fields | FormData): Promise<Fields> {
     const uploading = fields instanceof FormData;
+    if (fields && (this.policy.mode === 'read' || (uploading && !this.policy.uploads)))
+      throw new PublicError('This write is disabled.');
     const method = !fields ? 'GET' : path === 'post/' || uploading ? 'POST' : 'PATCH';
     const headers: Record<string, string> = {
       Authorization: 'Bearer ' + this.token,
-      'User-Agent': 'BearBlogMCP/0.1.0',
+      'User-Agent': this.userAgent,
       Accept: 'application/json',
       'Cache-Control': 'no-store',
     };
@@ -186,7 +213,8 @@ export class Bear {
   async list(kind: 'posts' | 'media', options: Fields = {}) {
     const qs = new URLSearchParams({ page: String(options.page ?? 1) });
     const filters = kind === 'posts' ? ['status', 'is_page'] : ['type'];
-    for (const name of filters) if (options[name] !== undefined) qs.set(name, String(options[name]));
+    for (const name of filters)
+      if (options[name] !== undefined) qs.set(name, String(options[name]));
     const response = await this.request((kind === 'posts' ? 'post/' : 'media/') + '?' + qs);
     const result = response[kind];
     if (!Array.isArray(result) || !Number.isSafeInteger(response.count)) {
@@ -225,9 +253,11 @@ export class Bear {
   }
 
   async media(id: unknown) {
-    if (!Number.isSafeInteger(id) || Number(id) < 1) throw new PublicError('Use a positive media ID.');
+    if (!Number.isSafeInteger(id) || Number(id) < 1)
+      throw new PublicError('Use a positive media ID.');
     const item = safeFields(await this.request('media/' + id + '/'), mediaFields);
-    if (String(item.id) !== String(id)) throw new PublicError('Bear returned a different media item.');
+    if (String(item.id) !== String(id))
+      throw new PublicError('Bear returned a different media item.');
     return item;
   }
 
@@ -320,6 +350,8 @@ export class Bear {
     input: Fields,
     approval?: Approval,
   ) {
+    if (this.policy.mode !== 'publish' || context.subdomain !== this.subdomain)
+      throw new PublicError('This preview requires publish mode and the same blog.');
     const live = await this.get(uid);
     if (
       live.is_page !== false ||
@@ -347,6 +379,7 @@ export class Bear {
     return this.save(requireUid(live.uid), changes, 'published', live);
   }
   async publish(uid: unknown, modified: unknown, title: unknown, confirmed: unknown) {
+    if (this.policy.mode !== 'publish') throw new PublicError('Publishing is disabled.');
     if (confirmed !== true)
       throw new PublicError('Publishing requires an explicit request from the user.');
     const live = await this.checkedDraft(uid, modified);

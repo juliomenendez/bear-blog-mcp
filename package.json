@@ -1,6 +1,6 @@
 {
   "name": "bear-blog-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "An MCP server for Bear Blog with draft editing, photo uploads and reviewable changes to published posts.",
   "private": true,
   "type": "module",
@@ -13,7 +13,9 @@
     "start": "node src/index.ts",
     "test": "node --test test/*.test.mjs",
     "typecheck": "tsc --noEmit",
-    "check": "npm run typecheck && npm test"
+    "check": "npm run typecheck && npm run build:core && npm test",
+    "build:core": "node -e \"require('node:fs').rmSync('packages/core/dist', {recursive:true,force:true})\" && tsc -p packages/core",
+    "pack:core": "npm run build:core && node -e \"require('node:fs').copyFileSync('LICENSE','packages/core/LICENSE')\" && npm pack ./packages/core --ignore-scripts"
   },
   "dependencies": {
     "@modelcontextprotocol/node": "2.1.3",

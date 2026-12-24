@@ -1,6 +1,6 @@
 import { Bear, record, type Fields } from './bear.ts';
 import { getAttachment } from './photo.ts';
-import { PublicError } from './config.ts';
+import { PublicError, type Policy } from './config.ts';
 import type { ReviewContext } from './review.ts';
 
 type Param = {
@@ -33,7 +33,10 @@ const query = text(
   250,
 );
 const uid = text('Stable Bear post UID from list_posts or get_post.', 128);
-const expected_last_modified = text('Exact last_modified from the reviewed version of this post.', 90);
+const expected_last_modified = text(
+  'Exact last_modified from the reviewed version of this post.',
+  90,
+);
 const postFields: Schema = {
   title: text('Post title in plain text.', 200),
   content: text(
@@ -82,7 +85,8 @@ function tool(
     },
   };
 }
-export const tools = [
+type Tool = ReturnType<typeof tool> & { _meta?: { 'openai/fileParams': string[] } };
+const tools: Tool[] = [
   tool(
     'list_posts',
     'Find posts and drafts',
@@ -105,7 +109,11 @@ export const tools = [
     'list_media',
     'Find media',
     'Find existing files by name, type or tag. Returns existing Bear URLs. Use upload_photo for a new photo.',
-    { page, query, type: choice('Media category.', ['image', 'video', 'audio', 'document', 'font']) },
+    {
+      page,
+      query,
+      type: choice('Media category.', ['image', 'video', 'audio', 'document', 'font']),
+    },
   ),
   tool(
     'get_media',
@@ -122,7 +130,8 @@ export const tools = [
       {
         file: {
           type: 'object',
-          description: 'A photo selected by the user in ChatGPT. Use the supplied file reference only.',
+          description:
+            'A photo selected by the user in ChatGPT. Use the supplied file reference only.',
           properties: {
             download_url: { type: 'string' },
             file_id: { type: 'string' },
@@ -143,7 +152,8 @@ export const tools = [
         user_requested_upload: {
           type: 'boolean',
           enum: [true],
-          description: 'True only when the user requested this image be hosted or added to a Bear post.',
+          description:
+            'True only when the user requested this image be hosted or added to a Bear post.',
         },
       },
       ['user_requested_upload'],
@@ -201,7 +211,10 @@ export const tools = [
     {
       ...publishedEdit,
       confirm_title: text('Exact current title before the approved edit.', 200),
-      preview_id: text('Unmodified preview_id from the reviewed preview_published_edit result.', 128),
+      preview_id: text(
+        'Unmodified preview_id from the reviewed preview_published_edit result.',
+        128,
+      ),
       user_approved_changes: {
         type: 'boolean',
         enum: [true],
@@ -214,9 +227,38 @@ export const tools = [
   ),
 ];
 
-function checkArgs(name: string, input: unknown): Fields {
-  const spec = tools.find((t) => t.name === name)?.inputSchema;
-  if (!spec || !record(input)) throw new PublicError('Unknown tool or malformed arguments.');
+// Use an explicit list for each capability. Unknown tools stay disabled.
+export function toolsFor(blog: Policy): Tool[] {
+  const names = new Set(['list_posts', 'get_post', 'list_media', 'get_media']);
+  if (blog.mode === 'drafts' || blog.mode === 'publish') {
+    names.add('create_draft');
+    names.add('update_draft');
+    if (blog.uploads) names.add('upload_photo');
+  }
+  if (blog.mode === 'publish') {
+    names.add('publish_draft');
+    names.add('preview_published_edit');
+    names.add('apply_published_edit');
+  }
+  return tools
+    .filter((tool) => names.has(tool.name))
+    .map((tool) => {
+      if (tool.name !== 'upload_photo' || !blog.attachmentOnly) return tool;
+      const properties = { ...tool.inputSchema.properties };
+      delete properties.image_base64;
+      return {
+        ...tool,
+        inputSchema: {
+          ...tool.inputSchema,
+          properties,
+          required: ['file', 'user_requested_upload'],
+        },
+      };
+    });
+}
+
+function checkArgs(spec: Tool['inputSchema'], input: unknown): Fields {
+  if (!record(input)) throw new PublicError('Malformed arguments.');
   for (const k of spec.required)
     if (!Object.hasOwn(input, k)) throw new PublicError('Missing required field ' + k + '.');
   for (const [k, v] of Object.entries(input)) {
@@ -272,7 +314,14 @@ function checkArgs(name: string, input: unknown): Fields {
 }
 
 export async function runTool(api: Bear, name: string, args: unknown, context?: ReviewContext) {
-  const a = checkArgs(name, args);
+  const tool = toolsFor(api.policy).find((item) => item.name === name);
+  if (!tool) throw new PublicError('Unknown or disabled tool.');
+  const a = checkArgs(tool.inputSchema, args);
+  const invoke = () => execute(api, name, a, context);
+  return tool.annotations.readOnlyHint ? invoke() : api.withWriteGuard(invoke);
+}
+
+async function execute(api: Bear, name: string, a: Fields, context?: ReviewContext) {
   switch (name) {
     case 'list_posts':
       return api.list('posts', a);
@@ -291,7 +340,12 @@ export async function runTool(api: Bear, name: string, args: unknown, context?: 
       return api.edit(uid, expected_last_modified, changes);
     }
     case 'publish_draft':
-      return api.publish(a.uid, a.expected_last_modified, a.confirm_title, a.user_requested_publication);
+      return api.publish(
+        a.uid,
+        a.expected_last_modified,
+        a.confirm_title,
+        a.user_requested_publication,
+      );
     case 'preview_published_edit':
     case 'apply_published_edit': {
       if (!context) throw new PublicError('Sign in to review edits to published posts.');

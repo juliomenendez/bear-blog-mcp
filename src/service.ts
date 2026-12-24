@@ -1,27 +1,16 @@
 import { Server, ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
-import { Bear } from './bear.ts';
-import { PublicError, type Blog } from './config.ts';
-import { newReviewContext } from './review.ts';
-import { runTool, tools } from './tools.ts';
+import {
+  Bear,
+  coreVersion,
+  newReviewContext,
+  PublicError,
+  runTool,
+  toolsFor,
+  type Blog,
+} from '../packages/core/src/index.ts';
 
 export const scope = 'bear:blog';
 export const maxBytes = 14_000_000;
-
-// Use an explicit list for each capability. Unknown tools stay disabled.
-export function toolsFor(blog: Blog) {
-  const names = new Set(['list_posts', 'get_post', 'list_media', 'get_media']);
-  if (blog.mode === 'drafts' || blog.mode === 'publish') {
-    names.add('create_draft');
-    names.add('update_draft');
-    if (blog.uploads) names.add('upload_photo');
-  }
-  if (blog.mode === 'publish') {
-    names.add('publish_draft');
-    names.add('preview_published_edit');
-    names.add('apply_published_edit');
-  }
-  return tools.filter((tool) => names.has(tool.name));
-}
 
 export async function serverFactory(
   blog: Blog,
@@ -35,7 +24,7 @@ export async function serverFactory(
       ? {
           ...tool,
           _meta: {
-            ...('_meta' in tool ? tool._meta : {}),
+            ...tool._meta,
             securitySchemes: [{ type: 'oauth2', scopes: [scope] }],
           },
         }
@@ -53,20 +42,16 @@ export async function serverFactory(
 
   // The HTTP SDK creates a fresh server per request. Keep the review key and
   // write guard at the lifetime of the process, across both protocol versions.
-  let writing = false;
   return () => {
     const server = new Server(
-      { name: 'bear-blog-mcp', version: '0.1.0' },
+      { name: 'bear-blog-mcp', version: coreVersion },
       { capabilities: { tools: {} }, instructions },
     );
     server.setRequestHandler('tools/list', () => ({ tools: enabled }));
     server.setRequestHandler('tools/call', async ({ params }) => {
       const tool = enabled.find((t) => t.name === params.name);
-      if (!tool) throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown or disabled tool.');
-      const write = !tool.annotations.readOnlyHint;
-      if (write && writing)
-        return failure('Another change is in progress. Read the item again when it finishes.');
-      if (write) writing = true;
+      if (!tool)
+        throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown or disabled tool.');
       try {
         const data = await runTool(api, tool.name, params.arguments ?? {}, context);
         return { content: [{ type: 'text', text: JSON.stringify(data) }] };
@@ -76,8 +61,6 @@ export async function serverFactory(
             ? err.message
             : 'Request failed. Check the post or media in Bear before trying again.',
         );
-      } finally {
-        if (write) writing = false;
       }
     });
     return server;

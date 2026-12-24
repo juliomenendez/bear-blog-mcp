@@ -2,7 +2,8 @@ import { createServer } from 'node:http';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
-import { PublicError, required, type Blog } from './config.ts';
+import { PublicError, type Blog } from '../packages/core/src/index.ts';
+import { required } from './config.ts';
 import { maxBytes, serverFactory, scope } from './service.ts';
 
 const metadataPath = '/.well-known/oauth-protected-resource/mcp';
@@ -16,7 +17,9 @@ function httpsURL(env: NodeJS.ProcessEnv, key: string) {
     throw new PublicError('Invalid URL for ' + key + '.');
   }
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash)
-    throw new PublicError('Set ' + key + ' to an HTTPS URL without credentials, queries or fragments.');
+    throw new PublicError(
+      'Set ' + key + ' to an HTTPS URL without credentials, queries or fragments.',
+    );
   return url;
 }
 
@@ -93,7 +96,9 @@ export async function httpServer(
         requiredClaims: ['exp', 'iat', 'sub'],
       });
       if (typeof payload.scope !== 'string' || !payload.scope.split(' ').includes(scope)) {
-        res.writeHead(403, { 'WWW-Authenticate': challenge + ', error="insufficient_scope"' }).end();
+        res
+          .writeHead(403, { 'WWW-Authenticate': challenge + ', error="insufficient_scope"' })
+          .end();
         return;
       }
     } catch {

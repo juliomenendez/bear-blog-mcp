@@ -1,14 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Bear } from '../src/bear.ts';
-import { newReviewContext } from '../src/review.ts';
-import { runTool, tools } from '../src/tools.ts';
-import { getAttachment, preparePhoto, readPhotoBytes, sizeLimit } from '../src/photo.ts';
+import {
+  Bear,
+  newReviewContext,
+  runTool,
+  toolsFor,
+  getAttachment,
+  preparePhoto,
+  readPhotoBytes,
+  sizeLimit,
+} from '../packages/core/src/index.ts';
 import sharp from 'sharp';
 
 const user = 'test-author';
 const token = 'fixture-api-token-only';
 const blog = { apiKey: token, subdomain: 'example', mode: 'publish', uploads: true };
+const tools = toolsFor(blog);
 const review = await newReviewContext(blog.subdomain, user);
 function sample(overrides = {}, context = review) {
   const calls = [];
@@ -94,7 +101,12 @@ test('Discovery separates read-only previews from public writes', async () => {
 });
 test('Post listings forward filters and omit bodies and preview tokens', async () => {
   const { run, calls } = sample();
-  const items = await run('list_posts', { status: 'draft', is_page: false, page: 2, query: 'ESsay' });
+  const items = await run('list_posts', {
+    status: 'draft',
+    is_page: false,
+    page: 2,
+    query: 'ESsay',
+  });
   assert.equal(items.matches_on_page, 1);
   assert.equal(items.posts[0].status, 'draft');
   assert.equal(items.posts[0].content, undefined);

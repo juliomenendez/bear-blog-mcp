@@ -9,7 +9,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { generateKeyPair, SignJWT } from 'jose';
 import { blogConfig } from '../src/config.ts';
 import { httpConfig, httpServer } from '../src/http.ts';
-import { toolsFor } from '../src/service.ts';
+import { toolsFor } from '../packages/core/src/index.ts';
 
 const env = { BEAR_BLOG_SUBDOMAIN: 'Example-Blog', BEAR_BLOG_API_KEY: 'fake-token-for-tests' };
 const blog = blogConfig(env);

@@ -4,7 +4,7 @@ export const sizeLimit = 10_000_000;
 const tooLarge = 'Use a JPEG, PNG, or WebP photo no larger than 10 MB.';
 const invalidPhoto =
   'Choose a complete JPEG, PNG, or WebP image. For an iPhone HEIC file, export a JPEG first.';
-const missingFile = 'Use an attached ChatGPT photo or supply the selected image as base64.';
+const missingFile = 'Use a supported photo attached to this chat.';
 
 function allowedFileURL(value: string) {
   let url;
@@ -71,12 +71,20 @@ export async function getAttachment(input: unknown, base64?: unknown) {
       base64.length > 4 * Math.ceil(sizeLimit / 3)
     )
       throw new PublicError('Provide one file reference or one base64 image up to 10 MB.');
-    const data = Buffer.from(base64, 'base64');
-    if (!data.length || data.length > sizeLimit || data.toString('base64') !== base64)
+    let raw: string;
+    try {
+      raw = atob(base64);
+    } catch {
       throw new PublicError('Use standard base64 without a data URL prefix or whitespace.');
-    return new Uint8Array(data);
+    }
+    if (!raw.length || raw.length > sizeLimit || btoa(raw) !== base64)
+      throw new PublicError('Use standard base64 without a data URL prefix or whitespace.');
+    const data = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) data[i] = raw.charCodeAt(i);
+    return data;
   }
-  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new PublicError(missingFile);
+  if (!input || typeof input !== 'object' || Array.isArray(input))
+    throw new PublicError(missingFile);
   const file = input as Record<string, unknown>;
   if (
     Object.entries(file).some(
@@ -225,7 +233,9 @@ function jpeg(data: Uint8Array, view: DataView) {
     if (code === 0xe1 && turn === 1) {
       if (label(data, at + 2, 6) === 'Exif\0\0') turn = orientation(data.subarray(at + 2, end));
       if (turn !== 1)
-        parts.push(new Uint8Array([255, 225, 0, 34, 69, 120, 105, 102, 0, 0, ...directionTag(turn)]));
+        parts.push(
+          new Uint8Array([255, 225, 0, 34, 69, 120, 105, 102, 0, 0, ...directionTag(turn)]),
+        );
     }
     if (code === 0xda) {
       check(haveFrame && len >= 8);
